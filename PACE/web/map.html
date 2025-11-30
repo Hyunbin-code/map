@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>PACE Map</title>
+    <style>
+        html, body { width: 100%; height: 100%; margin: 0; padding: 0; background-color: #fff; }
+        #map { width: 100%; height: 100%; }
+    </style>
+    <!-- Kakao SDK -->
+    <!-- Note: appkey is injected via URL parameter or hardcoded for the hosted version. 
+         For security, it's better to use the domain restriction in Kakao Console. -->
+    <script type="text/javascript" src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=d2ce3b989270aa06cb41720bcc36d357&libraries=services"></script>
+</head>
+<body>
+    <div id="map"></div>
+    <script>
+        let map;
+        let markers = [];
+        let polylines = [];
+
+        // Helper to send messages to React Native
+        function sendMessage(type, payload = {}) {
+            if (window.ReactNativeWebView) {
+                window.ReactNativeWebView.postMessage(JSON.stringify({ type, ...payload }));
+            }
+        }
+
+        function initMap(lat, lng) {
+            const container = document.getElementById('map');
+            const options = {
+                center: new kakao.maps.LatLng(lat, lng),
+                level: 3
+            };
+            map = new kakao.maps.Map(container, options);
+            
+            // Notify RN that map is ready
+            sendMessage('MAP_LOADED');
+        }
+
+        function updateCenter(lat, lng) {
+            if (map) {
+                const moveLatLon = new kakao.maps.LatLng(lat, lng);
+                map.setCenter(moveLatLon);
+            }
+        }
+
+        function updateMarkers(newMarkers) {
+            // Clear existing markers
+            markers.forEach(marker => marker.setMap(null));
+            markers = [];
+
+            // Add new markers
+            newMarkers.forEach(m => {
+                const markerPosition = new kakao.maps.LatLng(m.latitude, m.longitude);
+                const marker = new kakao.maps.Marker({
+                    position: markerPosition
+                });
+                marker.setMap(map);
+                markers.push(marker);
+
+                kakao.maps.event.addListener(marker, 'click', function() {
+                    sendMessage('MARKER_CLICK', { id: m.id });
+                });
+            });
+        }
+
+        function updatePolylines(newPolylines) {
+            // Clear existing polylines
+            polylines.forEach(polyline => polyline.setMap(null));
+            polylines = [];
+
+            newPolylines.forEach(p => {
+                const path = p.coordinates.map(c => new kakao.maps.LatLng(c.latitude, c.longitude));
+                const polyline = new kakao.maps.Polyline({
+                    path: path,
+                    strokeWeight: p.strokeWidth || 5,
+                    strokeColor: p.strokeColor || '#FF0000',
+                    strokeOpacity: 0.7,
+                    strokeStyle: 'solid'
+                });
+                polyline.setMap(map);
+                polylines.push(polyline);
+            });
+        }
+
+        // Handle messages from React Native
+        // We listen for both 'message' (iOS) and 'message' (Android) but the event structure differs slightly
+        // window.addEventListener('message', ...) is for iframes, document.addEventListener('message', ...) is for RN WebView on Android/iOS sometimes
+        
+        const handleMessage = (event) => {
+            try {
+                // Parse data
+                const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+                
+                if (data.type === 'INIT') {
+                    initMap(data.lat, data.lng);
+                } else if (data.type === 'UPDATE_CENTER') {
+                    updateCenter(data.lat, data.lng);
+                } else if (data.type === 'UPDATE_MARKERS') {
+                    updateMarkers(data.markers);
+                } else if (data.type === 'UPDATE_POLYLINES') {
+                    updatePolylines(data.polylines);
+                }
+            } catch (e) {
+                console.error('Error handling message:', e);
+                sendMessage('ERROR', { message: e.message });
+            }
+        };
+
+        // iOS
+        window.addEventListener('message', handleMessage);
+        // Android
+        document.addEventListener('message', handleMessage);
+
+    </script>
+</body>
+</html>
